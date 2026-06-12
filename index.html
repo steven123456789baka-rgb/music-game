@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>灰灰节奏游戏</title>
+
+<style>
+* {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+    margin: 0;
+    padding: 0;
+    background: #0b0b14;
+    color: white;
+    font-family: Arial, sans-serif;
+    text-align: center;
+    touch-action: manipulation;
+    overflow: hidden;
+}
+
+h1 {
+    margin: 12px 0 4px;
+    font-size: 26px;
+}
+
+#info {
+    font-size: 18px;
+    margin-bottom: 8px;
+}
+
+#game {
+    width: 360px;
+    height: 520px;
+    margin: 0 auto;
+    position: relative;
+    overflow: hidden;
+    border: 3px solid white;
+    border-radius: 18px;
+    background: linear-gradient(#1b1b35, #050509);
+}
+
+.lane {
+    position: absolute;
+    width: 90px;
+    height: 100%;
+    border-left: 1px solid #444;
+    border-right: 1px solid #444;
+}
+
+#lane1 { left: 0; }
+#lane2 { left: 90px; }
+#lane3 { left: 180px; }
+#lane4 { left: 270px; }
+
+.note {
+    width: 70px;
+    height: 24px;
+    position: absolute;
+    border-radius: 12px;
+    background: linear-gradient(90deg, #00e5ff, #7c4dff);
+    box-shadow: 0 0 14px #00e5ff;
+}
+
+#hitLine {
+    position: absolute;
+    bottom: 85px;
+    width: 100%;
+    height: 6px;
+    background: #ffeb3b;
+    box-shadow: 0 0 15px #ffeb3b;
+}
+
+#judge {
+    position: absolute;
+    width: 100%;
+    top: 210px;
+    font-size: 34px;
+    font-weight: bold;
+    color: #ffeb3b;
+    text-shadow: 0 0 12px black;
+}
+
+#controls {
+    margin-top: 8px;
+}
+
+#controls button {
+    font-size: 18px;
+    padding: 9px 18px;
+    margin: 4px;
+    border: none;
+    border-radius: 12px;
+    background: white;
+}
+
+#buttons {
+    margin-top: 8px;
+}
+
+#buttons button {
+    width: 78px;
+    height: 58px;
+    margin: 4px;
+    font-size: 24px;
+    border: none;
+    border-radius: 16px;
+    background: #222;
+    color: white;
+    border: 2px solid #00e5ff;
+}
+
+#buttons button:active {
+    background: #00e5ff;
+    color: black;
+}
+
+@media (max-width: 420px) {
+    #game {
+        width: 340px;
+        height: 500px;
+    }
+
+    .lane {
+        width: 85px;
+    }
+
+    #lane1 { left: 0; }
+    #lane2 { left: 85px; }
+    #lane3 { left: 170px; }
+    #lane4 { left: 255px; }
+
+    #buttons button {
+        width: 72px;
+        height: 55px;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<h1>🎵 灰灰节奏游戏</h1>
+
+<div id="info">
+    分数：<span id="score">0</span>　
+    连击：<span id="combo">0</span>　
+    最高分：<span id="best">0</span>
+</div>
+
+<div id="game">
+    <div class="lane" id="lane1"></div>
+    <div class="lane" id="lane2"></div>
+    <div class="lane" id="lane3"></div>
+    <div class="lane" id="lane4"></div>
+    <div id="hitLine"></div>
+    <div id="judge"></div>
+</div>
+
+<div id="controls">
+    <button onclick="startGame()">开始</button>
+    <button onclick="pauseGame()">暂停</button>
+    <button onclick="restartGame()">重新开始</button>
+</div>
+
+<div id="buttons">
+    <button ontouchstart="hit(0)" onclick="hit(0)">D</button>
+    <button ontouchstart="hit(1)" onclick="hit(1)">F</button>
+    <button ontouchstart="hit(2)" onclick="hit(2)">J</button>
+    <button ontouchstart="hit(3)" onclick="hit(3)">K</button>
+</div>
+
+<script>
+const game = document.getElementById("game");
+const scoreText = document.getElementById("score");
+const comboText = document.getElementById("combo");
+const bestText = document.getElementById("best");
+const judgeText = document.getElementById("judge");
+
+let score = 0;
+let combo = 0;
+let best = localStorage.getItem("huihuiBestScore") || 0;
+let notes = [];
+let playing = false;
+let noteTimer = null;
+let speed = 4;
+let gameHeight = 520;
+let laneWidth = 90;
+
+bestText.innerText = best;
+
+function updateSize() {
+    gameHeight = game.clientHeight;
+    laneWidth = game.clientWidth / 4;
+}
+
+function sound(freq) {
+    const audio = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = audio.createOscillator();
+    const gain = audio.createGain();
+
+    osc.connect(gain);
+    gain.connect(audio.destination);
+
+    osc.frequency.value = freq;
+    osc.type = "sine";
+
+    gain.gain.setValueAtTime(0.25, audio.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.15);
+
+    osc.start();
+    osc.stop(audio.currentTime + 0.15);
+}
+
+function showJudge(text, color) {
+    judgeText.innerText = text;
+    judgeText.style.color = color;
+
+    setTimeout(() => {
+        judgeText.innerText = "";
+    }, 350);
+}
+
+function createNote() {
+    if (!playing) return;
+
+    const lane = Math.floor(Math.random() * 4);
+    const note = document.createElement("div");
+
+    note.className = "note";
+    note.style.left = (lane * laneWidth + laneWidth / 2 - 35) + "px";
+    note.style.top = "-30px";
+
+    game.appendChild(note);
+
+    notes.push({
+        element: note,
+        lane: lane,
+        y: -30
+    });
+}
+
+function moveNotes() {
+    if (!playing) return;
+
+    const hitY = gameHeight - 105;
+
+    for (let i = notes.length - 1; i >= 0; i--) {
+        let note = notes[i];
+        note.y += speed;
+        note.element.style.top = note.y + "px";
+
+        if (note.y > gameHeight) {
+            note.element.remove();
+            notes.splice(i, 1);
+
+            combo = 0;
+            comboText.innerText = combo;
+            showJudge("MISS", "#ff4444");
+        }
+    }
+
+    requestAnimationFrame(moveNotes);
+}
+
+function hit(lane) {
+    if (!playing) return;
+
+    const hitY = gameHeight - 105;
+    let bestIndex = -1;
+    let bestDistance = 999;
+
+    for (let i = 0; i < notes.length; i++) {
+        if (notes[i].lane === lane) {
+            let distance = Math.abs(notes[i].y - hitY);
+
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                bestIndex = i;
+            }
+        }
+    }
+
+    if (bestIndex !== -1 && bestDistance <= 55) {
+        notes[bestIndex].element.remove();
+        notes.splice(bestIndex, 1);
+
+        combo++;
+
+        if (bestDistance <= 25) {
+            score += 100 + combo * 2;
+            showJudge("PERFECT", "#00e5ff");
+        } else {
+            score += 50 + combo;
+            showJudge("GOOD", "#ffeb3b");
+        }
+
+        sound(300 + lane * 120);
+    } else {
+        combo = 0;
+        score -= 20;
+        if (score < 0) score = 0;
+        showJudge("MISS", "#ff4444");
+    }
+
+    scoreText.innerText = score;
+    comboText.innerText = combo;
+
+    if (score > best) {
+        best = score;
+        localStorage.setItem("huihuiBestScore", best);
+        bestText.innerText = best;
+    }
+}
+
+function startGame() {
+    if (playing) return;
+
+    updateSize();
+    playing = true;
+
+    if (!noteTimer) {
+        noteTimer = setInterval(createNote, 650);
+    }
+
+    moveNotes();
+}
+
+function pauseGame() {
+    playing = false;
+}
+
+function restartGame() {
+    location.reload();
+}
+
+document.addEventListener("keydown", function(e) {
+    if (e.key === "d" || e.key === "D") hit(0);
+    if (e.key === "f" || e.key === "F") hit(1);
+    if (e.key === "j" || e.key === "J") hit(2);
+    if (e.key === "k" || e.key === "K") hit(3);
+});
+</script>
+
+</body>
+</html>
